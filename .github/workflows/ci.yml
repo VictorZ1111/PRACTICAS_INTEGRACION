@@ -1,0 +1,54 @@
+name: CI Laravel - Practica 4.2
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    name: Instalar, validar y probar Laravel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: practica-4-2-ci
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar PHP y Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, dom, fileinfo, pdo_sqlite, sqlite3, xml, xmlwriter
+          tools: composer:v2
+          coverage: none
+
+      - name: Preparar configuracion temporal
+        run: cp .env.example .env
+
+      - name: Instalar dependencias, incluidas las de pruebas
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Generar clave temporal
+        run: php artisan key:generate --ansi
+
+      - name: Limpiar configuracion cacheada
+        run: php artisan config:clear
+
+      - name: Validar sintaxis PHP
+        shell: bash
+        run: |
+          set -euo pipefail
+          find app bootstrap config routes database tests -type f -name '*.php' -print0 | xargs -0 -n 1 php -l
+
+      - name: Ejecutar todas las pruebas
+        run: php artisan test
