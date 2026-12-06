@@ -1,26 +1,50 @@
-# Práctica individual 4.1 — API Laravel en dos contenedores
+# Práctica 4.1 · API Laravel en dos contenedores Docker
 
-Autor: Victor Zambrano Martínez. Aplicación independiente de ILIA.
-Se reutiliza el esqueleto de la práctica 3.4 en otra carpeta; su implementación
-original queda intacta. En esta carpeta la API expone únicamente GET /api/health.
+**Autor:** Víctor Hugo Zambrano Martínez  
+**Asignatura:** Integración de Sistemas  
+**Tecnologías:** Laravel 12, PHP 8.3 en Docker y Composer 2.
 
-## Contrato
+## Objetivo
 
-GET /api/health responde HTTP 200 con {"status":"ok"}.
-X-Instance-Name identifica la etiqueta recibida por entorno y
-X-Container-Hostname identifica el hostname del proceso/contenedor.
-Es una comprobación de vida HTTP, no un diagnóstico de base de datos.
+Construir una imagen de la API y ejecutar dos contenedores con puertos diferentes en el equipo anfitrión. Consultar el endpoint de salud en ambos y detener una instancia para comprobar que la otra continúa respondiendo.
 
-## Preparación y comprobación local PRIMERO
+## Archivos principales
 
-Copiar solo los archivos versionados de practica-3-4-eventos a practica-4-1-docker;
-no copiar vendor, SQLite ni .env. Aplicar después este paquete sobre la carpeta nueva.
-Desde la carpeta nueva:
+| Archivo | Función |
+|---|---|
+| [Dockerfile](Dockerfile) | Define la imagen de PHP, las extensiones, las dependencias y el comando de arranque. |
+| [.dockerignore](.dockerignore) | Excluye configuración privada, credenciales, dependencias locales y datos del contexto de construcción. |
+| [.env.docker.example](.env.docker.example) | Plantilla de variables para ejecutar los contenedores. |
+| [routes/api.php](routes/api.php) | Define GET /api/health y las cabeceras de identificación. |
+
+La aplicación conserva archivos del esqueleto de la práctica 3.4, pero su API expone únicamente `GET /api/health`. Los tests de solicitudes heredados corresponden a la práctica anterior; la verificación de esta práctica se realiza mediante las peticiones HTTP descritas aquí.
+
+## Requisitos
+
+- Docker Desktop con motor de contenedores Linux activo.
+- PHP 8.2 o superior, Composer 2 y extensiones compatibles para la comprobación local.
+- PowerShell y `curl.exe`.
+- Puertos locales 8030, 8031 y 8032 disponibles.
+
+## Comprobación local previa a Docker
+
+Desde la raíz del repositorio:
 
 ```powershell
+cd .\practica-4-1-docker
 composer install
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+En una instalación nueva:
+
+```powershell
 php artisan key:generate
+```
+
+Iniciar el servidor:
+
+```powershell
 php artisan config:clear
 php artisan route:clear
 php artisan serve --host=localhost --port=8030
@@ -32,44 +56,47 @@ En otra terminal:
 curl.exe -i http://localhost:8030/api/health
 ```
 
-Capturar HTTP 200, status ok e identificador local. No se necesita npm ni migrar
-para este endpoint. Conservar phpunit.xml solo como parte del esqueleto: los tests
-de la práctica 3.4 no corresponden a esta API, cuya ruta es health.
+La ejecución local documentada respondió HTTP 200 y `{"status":"ok"}`, con `X-Instance-Name: local`. Este endpoint comprueba que Laravel atiende HTTP; no consulta la base de datos ni requiere migraciones.
 
-## Dockerfile comentado y dependencias
+## Construcción de la imagen
 
-El Dockerfile incluido comenta cada bloque. Parte de php:8.3-cli, instala DOM,
-mbstring y pdo_sqlite y copia el ejecutable de Composer desde composer:2. Composer
-se ejecuta sobre el PHP de runtime con composer.lock y --no-dev; no se copia el
-vendor de Windows. EXPOSE 8000 documenta el puerto interno, no lo publica.
-artisan serve escucha en 0.0.0.0 dentro del contenedor, solo para el laboratorio.
+El Dockerfile utiliza `php:8.3-cli`, instala DOM, mbstring y pdo_sqlite y copia Composer desde `composer:2`. Las dependencias se instalan dentro de la imagen desde `composer.lock`, con `--no-dev` y autoload optimizado.
 
-.dockerignore excluye .env y .env.*, vendor, datos y cachés antes de enviar el
-contexto al constructor. .gitignore también excluye .env.docker; el ejemplo de
-configuración sí se versiona y no contiene claves reales.
+La aplicación se ejecuta como `www-data`. `EXPOSE 8000` documenta el puerto interno; la publicación de puertos se realiza mediante `docker run -p`. El servidor escucha en `0.0.0.0:8000` dentro del contenedor. Se utiliza `artisan serve` para este laboratorio.
 
-## Variables al ejecutar
+`.dockerignore` excluye `.env`, `.env.*`, credenciales, `vendor`, bases locales, logs y otros archivos generados. La configuración privada se proporciona al arrancar y no se incorpora a la imagen.
+
+## Configuración del entorno de ejecución
+
+Desde la carpeta de esta práctica, crear `.env.docker` únicamente en la preparación inicial:
 
 ```powershell
-Copy-Item .env.docker.example .env.docker
-$claveDocker = php -r "echo 'base64:'.base64_encode(random_bytes(32));"
-$contenidoDocker = Get-Content .env.docker -Raw
-$contenidoDocker = $contenidoDocker.Replace('APP_KEY=', "APP_KEY=$claveDocker")
-[System.IO.File]::WriteAllText(
-    (Join-Path $PWD '.env.docker'), $contenidoDocker,
-    [System.Text.UTF8Encoding]::new($false)
-)
-Remove-Variable claveDocker, contenidoDocker
+if (-not (Test-Path .env.docker)) {
+    Copy-Item .env.docker.example .env.docker
+    $claveDocker = php -r "echo 'base64:'.base64_encode(random_bytes(32));"
+    $contenidoDocker = Get-Content .env.docker -Raw
+    $contenidoDocker = $contenidoDocker.Replace('APP_KEY=', "APP_KEY=$claveDocker")
+    [System.IO.File]::WriteAllText(
+        (Join-Path $PWD '.env.docker'), $contenidoDocker,
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    Remove-Variable claveDocker, contenidoDocker
+}
 ```
 
-No mostrar .env.docker en capturas. Las variables se suministran con --env-file al
-crear el contenedor. INSTANCE_NAME se asigna con -e por instancia, no en la imagen.
-LOG_CHANNEL=stderr dirige el log a docker logs. Cache y sesión usan array para no
-necesitar tablas. DB_DATABASE=:memory: es efímero; health no consulta ni almacena datos.
-Para datos de negocio persistentes haría falta una BD externa o volúmenes; no se
-confunde la conservación del código en la imagen con persistencia de datos.
+Si ya existe, conservar su configuración y comprobar que tenga una clave válida sin publicarla. Este archivo está ignorado por Git y no debe incluirse en capturas.
 
-## Construir y arrancar las dos instancias
+| Variable | Uso |
+|---|---|
+| APP_KEY | Clave generada localmente y recibida mediante --env-file. |
+| INSTANCE_NAME | Etiqueta api-a o api-b, asignada con -e al crear cada instancia. |
+| LOG_CHANNEL=stderr | Permite consultar los registros mediante docker logs. |
+| SESSION_DRIVER=array y CACHE_STORE=array | Evitan requerir tablas para sesión y caché. |
+| DB_CONNECTION=sqlite y DB_DATABASE=:memory: | Configuración efímera; el endpoint de salud no almacena datos. |
+
+## Arrancar dos contenedores de la misma imagen
+
+Ejecutar desde esta carpeta:
 
 ```powershell
 docker build -t is803-api:v1 .
@@ -78,48 +105,57 @@ docker images is803-api
 docker run -d --name is803-api-a --env-file .env.docker -e INSTANCE_NAME=api-a -p 127.0.0.1:8031:8000 is803-api:v1
 docker run -d --name is803-api-b --env-file .env.docker -e INSTANCE_NAME=api-b -p 127.0.0.1:8032:8000 is803-api:v1
 
-docker ps --filter ancestor=is803-api:v1
-curl.exe -i --max-time 10 http://localhost:8031/api/health
-curl.exe -i --max-time 10 http://localhost:8032/api/health
-
+docker ps -a --filter "name=is803-api-"
 docker inspect --format '{{.Name}} imagen={{.Image}} hostname={{.Config.Hostname}}' is803-api-a is803-api-b
 ```
 
-Ambas instancias deben responder 200 con el mismo JSON, pero etiquetas y hostnames
-distintos. inspect debe mostrar el MISMO ID de imagen en ambas; las etiquetas
-api-a y api-b se inyectan al ejecutar la misma imagen.
-Si un nombre ya existe, inspeccionarlo antes de eliminarlo. No usar limpieza global.
+Los comandos `docker run` crean contenedores nuevos. Si los nombres ya existen, consultar su estado antes de repetirlos; para volver a arrancar los contenedores existentes se utiliza `docker start is803-api-a is803-api-b`.
 
-## Detener solo A
+Ambas instancias deben mostrar el mismo ID de imagen en `docker inspect`, aunque sus nombres y hostnames sean distintos. El filtro por nombre también permite encontrarlas si la etiqueta de la imagen cambia tras una reconstrucción.
+
+| Instancia | Contenedor | Puerto anfitrión | Puerto interno |
+|---|---|---:|---:|
+| A | is803-api-a | 8031 | 8000 |
+| B | is803-api-b | 8032 | 8000 |
+
+## Consultar ambas instancias
+
+```powershell
+curl.exe -i --max-time 10 http://localhost:8031/api/health
+curl.exe -i --max-time 10 http://localhost:8032/api/health
+```
+
+En la ejecución documentada, ambas direcciones respondieron HTTP 200 con `{"status":"ok"}`. Las cabeceras permitieron distinguirlas:
+
+| Instancia | X-Instance-Name | X-Container-Hostname observado |
+|---|---|---|
+| A | api-a | 7c478a948761 |
+| B | api-b | 28e8c8b00e66 |
+
+Los hostnames anteriores corresponden a los contenedores utilizados en la demostración y pueden cambiar al recrearlos.
+
+## Detener A y comprobar B
 
 ```powershell
 docker stop is803-api-a
 curl.exe -i --max-time 5 http://localhost:8031/api/health
 curl.exe -i --max-time 5 http://localhost:8032/api/health
-docker ps -a --filter ancestor=is803-api:v1
+docker ps -a --filter "name=is803-api-"
 ```
 
-Resultado que se debe COMPROBAR (no se incluyen salidas fabricadas): 8031 deja de
-atender; 8032 continúa con HTTP 200 y X-Instance-Name api-b. Un error de conexión
-no es una respuesta HTTP 500. El estado de A será Exited y B seguirá Up.
-Puede iniciarse otra vez A con docker start is803-api-a para repetir la prueba.
+Resultado observado:
 
-## Qué demuestra
+| Comprobación | Antes de detener A | Después de detener A |
+|---|---|---|
+| localhost:8031/api/health | HTTP 200; api-a | Error de conexión de curl; A detenido. |
+| localhost:8032/api/health | HTTP 200; api-b | HTTP 200; B continúa activo. |
 
-Hay dos instancias con procesos y ciclos de vida separados, ejecutando la misma
-imagen. Detener una no detiene la otra. No demuestra balanceo, conmutación automática,
-alta disponibilidad ante caída del anfitrión ni máquinas virtuales con kernels propios.
-Los puertos 8031/8032 son del anfitrión y ambos se traducen al 8000 de su contenedor.
-No hay montaje del código local en docker run: se ejecuta el código empaquetado.
+La dirección de A dejó de aceptar conexiones; no devolvió un error HTTP 500. Docker mostró A en estado `Exited` y B en estado `Up`. A puede iniciarse de nuevo con `docker start is803-api-a`.
 
-## Evidencias del PDF
+## Interpretación del resultado
 
-1. Identificación del estudiante y health local antes de Docker.
-2. Dockerfile comentado; explicar Composer, PHP/extensiones, usuario y puerto.
-3. Construcción/imagen y ambas instancias activas.
-4. Respuestas de 8031 y 8032 antes de detener A, con sus headers identificadores.
-5. Comando stop y comprobación posterior: A falla por conexión y B responde 200.
-6. Conclusión sobre el aislamiento y enlace a main tras integrar el PR.
+La prueba demuestra que dos contenedores creados a partir de una imagen tienen procesos y ciclos de vida separados: detener uno no detiene el otro. Sus puertos internos pueden coincidir porque cada contenedor tiene su propio espacio de red.
 
-El paquete fue preparado para ejecutar y capturar estas pruebas en el equipo del
-estudiante; no incluye una afirmación de build exitoso ni resultados inventados.
+Ambos comparten el mismo equipo anfitrión. Esta prueba no implementa balanceo ni conmutación automática, y no demuestra disponibilidad ante una caída de ese equipo. Tampoco incorpora persistencia de datos de negocio; el endpoint evaluado es una comprobación de vida HTTP.
+
+[Consultar esta práctica en main](https://github.com/VictorZ1111/PRACTICAS_INTEGRACION/tree/main/practica-4-1-docker)

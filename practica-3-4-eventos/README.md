@@ -1,24 +1,52 @@
-# Práctica individual 3.4 — SolicitudCreada y dos reacciones
+# Práctica 3.4 · Evento SolicitudCreada y consumidores independientes
 
-Autor: Victor Zambrano Martínez. Laboratorio independiente de ILIA, dentro de
-PRACTICAS_INTEGRACION/practica-3-4-eventos. Requiere PHP 8.2+, Laravel 12 y SQLite.
+**Autor:** Víctor Hugo Zambrano Martínez  
+**Asignatura:** Integración de Sistemas  
+**Tecnologías:** Laravel 12, PHP y SQLite.
 
-## Instalación
+## Objetivo
 
-Este paquete contiene solo los archivos nuevos/modificados: copiar su carpeta
-`practica-3-4-eventos` sobre la carpeta del mismo nombre dentro del repositorio.
-No contiene vendor, .env, contraseñas ni bases. Conservar el composer.lock generado
-por Composer en la instalación del estudiante.
+Guardar una solicitud y emitir el evento `SolicitudCreada` después de confirmar la transacción. Dos consumidores independientes registran la auditoría y una notificación simulada. Un identificador de correlación permite seguir cada solicitud y sus dos reacciones.
 
-Desde la carpeta de la práctica, en PowerShell:
+## Implementación
+
+| Componente | Archivo | Responsabilidad |
+|---|---|---|
+| API | [SolicitudController.php](app/Http/Controllers/SolicitudController.php) | Valida el asunto, registra la solicitud y permite consultar su seguimiento. |
+| Modelo | [Solicitud.php](app/Models/Solicitud.php) | Representa la solicitud persistida. |
+| Productor | [CrearSolicitud.php](app/Services/CrearSolicitud.php) | Guarda los datos en una transacción, genera un UUID y despacha el evento. |
+| Evento | [SolicitudCreada.php](app/Events/SolicitudCreada.php) | Transporta solicitud_id, fecha y correlation_id; implementa ShouldDispatchAfterCommit. |
+| Consumidor de auditoría | [RegistrarAuditoria.php](app/Listeners/RegistrarAuditoria.php) | Guarda una fila en auditorias_solicitud y registra auditoria.registrada. |
+| Consumidor de notificación | [NotificarResponsable.php](app/Listeners/NotificarResponsable.php) | Guarda una fila en notificaciones_simuladas y registra notificacion.simulada. |
+| Verificación | [SolicitudEventosTest.php](tests/Feature/SolicitudEventosTest.php) | Comprueba correlación, confirmación, rollback, validación e independencia. |
+
+La notificación es simulada: se registra en SQLite y en el log, sin enviar mensajes externos. Laravel descubre los dos listeners a partir de sus métodos `handle` tipados.
+
+## Requisitos
+
+- PHP 8.2 o superior compatible con `composer.lock`.
+- Composer 2 y las extensiones requeridas por Laravel, incluidas DOM, mbstring y SQLite.
+- PowerShell para ejecutar el script de demostración.
+
+## Instalación y arranque
+
+Desde la raíz del repositorio:
 
 ```powershell
+cd .\practica-3-4-eventos
 composer install
-# Solo si todavía no existe .env:
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Este laboratorio es nuevo: generar su clave una sola vez.
+```
+
+En una instalación nueva, generar la clave de aplicación:
+
+```powershell
 php artisan key:generate
-# En .env conservar DB_CONNECTION=sqlite, sin DB_URL ni rutas a otras bases.
+```
+
+Mantener `DB_CONNECTION=sqlite` en el archivo local `.env`. Para esta práctica, dejar `DB_DATABASE` sin definir para utilizar `database/database.sqlite` y evitar una variable `DB_URL` que apunte a otra base.
+
+```powershell
 if (-not (Test-Path .\database\database.sqlite)) {
     New-Item -ItemType File .\database\database.sqlite | Out-Null
 }
@@ -26,114 +54,67 @@ php artisan config:clear
 php artisan route:clear
 php artisan event:clear
 php artisan migrate
-php artisan event:list
-php artisan test --filter=SolicitudEventosTest
+php artisan event:list --event=SolicitudCreada
 php artisan serve --host=localhost --port=8020
 ```
 
-`event:list` debe mostrar SolicitudCreada con RegistrarAuditoria y
-NotificarResponsable una vez cada uno. Laravel 12 descubre automáticamente los
-métodos handle tipados de app/Listeners: no duplicar el registro en un provider.
-No ejecutar event:generate ni instalar Sanctum para este laboratorio local.
-Los endpoints no requieren cuenta; iniciar el servidor solo en localhost.
+El listado debe mostrar `RegistrarAuditoria` y `NotificarResponsable`, una vez cada uno. El servidor se utiliza en localhost y los endpoints de esta demostración no requieren autenticación.
 
-## Ejecución real (segunda terminal)
+## Contrato de la API
 
-Desde la carpeta de la práctica:
+| Método y ruta | Entrada | Resultado |
+|---|---|---|
+| POST /api/solicitudes | JSON con asunto de 3 a 180 caracteres | HTTP 201, datos de la solicitud y seguimiento_url. |
+| GET /api/solicitudes/{id} | Identificador existente | HTTP 200 con solicitud, auditoria y notificacion. |
+| POST /api/solicitudes con asunto inválido | Asunto ausente o fuera de los límites | HTTP 422, sin guardar ni generar reacciones. |
+
+Enviar `Accept: application/json` y `Content-Type: application/json` en las peticiones POST. La correlación se conserva en las tablas y se devuelve también en la cabecera `X-Correlation-ID`.
+
+## Crear y seguir dos solicitudes
+
+Con el servidor activo, abrir otra terminal en esta carpeta:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\probar.ps1
 ```
 
-El script realiza dos POST reales y consulta cada resultado con GET. Crea dos
-solicitudes nuevas cada vez: ejecutarlo una vez para las capturas iniciales.
-Muestra el estado HTTP, la solicitud, la auditoría, la notificación y las líneas
-con sus correlaciones reales. No contiene respuestas inventadas.
+El script crea las solicitudes «Acceso al laboratorio» y «Revision de equipos», consulta cada seguimiento y muestra los logs asociados a sus correlaciones. Cada ejecución crea dos registros nuevos; sus identificadores y UUID pueden variar.
 
-Alternativa Postman:
-- POST http://localhost:8020/api/solicitudes
-- Accept: application/json; Content-Type: application/json
-- Body 1: {"asunto":"Acceso al laboratorio"}
-- Body 2: {"asunto":"Revision de equipos"}
-- Esperar 201 con data.id, data.correlation_id y seguimiento_url.
-- GET seguimiento_url muestra las dos reacciones persistidas de esa solicitud.
-- Un POST con {} produce 422 y no guarda ni publica el evento.
+En la ejecución local documentada se obtuvieron dos respuestas HTTP 201 y las siguientes correlaciones:
 
-## Contrato y persistencia
+| Solicitud | correlation_id | Reacciones comprobadas |
+|---|---|---|
+| Acceso al laboratorio | 83a96fd6-e3af-4485-bf2c-fe5f3c52a3d4 | Auditoría y notificación simulada. |
+| Revision de equipos | 4b7ff0fd-6d85-4c6a-ae35-3e16f6084617 | Auditoría y notificación simulada. |
 
-SolicitudCreada contiene solicitud_id, fecha y correlation_id. Cada POST genera
-una correlación UUID nueva y la guarda en solicitudes. Se propaga a ambas reacciones
-y al header X-Correlation-ID. La notificación es únicamente simulada: no se envía
-correo, SMS ni mensaje a terceros.
+Para cada solicitud, la consulta de seguimiento mostró la misma correlación en los tres objetos. Las reacciones registraron `nivel_transaccion: 0`.
 
-| Productor | Evento | Consumidor | Efecto |
-|---|---|---|---|
-| CrearSolicitud | SolicitudCreada | RegistrarAuditoria | Fila en auditorias_solicitud + log auditoria.registrada |
-| Mismo productor/evento | Mismo evento | NotificarResponsable | Fila en notificaciones_simuladas + log notificacion.simulada |
+## Comprobación del despacho después de guardar
 
-Las tablas de efectos referencian la solicitud por clave foránea y conservan
-nivel_transaccion=0. Cada consumidor comprueba la existencia de la solicitud y
-que no haya una transacción abierta antes de escribir su propia reacción.
+1. `CrearSolicitud` inserta la solicitud dentro de `DB::transaction`.
+2. La clase del evento implementa `ShouldDispatchAfterCommit`; su despacho queda pendiente hasta la confirmación de la transacción exterior.
+3. El callback `DB::afterCommit` registra `solicitud.commit_confirmado`.
+4. Los consumidores consultan la solicitud ya guardada y registran `solicitud_existe: true` y `nivel_transaccion: 0`.
 
-## Cómo demostrar que sucede después del commit
+En los logs de la ejecución se observó primero la confirmación y después ambas reacciones para cada correlación. Las pruebas de transacción exterior y rollback verifican además que el evento no se procese antes del commit y que una reversión descarte tanto la solicitud como las reacciones.
 
-1. CrearSolicitud abre DB::transaction y guarda la solicitud.
-2. Registra un callback de diagnóstico con DB::afterCommit.
-3. Invoca SolicitudCreada::dispatch. La clase implementa ShouldDispatchAfterCommit:
-   Laravel retiene el evento hasta que termina correctamente la transacción exterior.
-4. Después del commit se registra solicitud.commit_confirmado y se invocan los dos
-   listeners. Ambos consultan la solicitud guardada; sus logs muestran
-   solicitud_existe=true, nivel_transaccion=0 y la misma correlación.
-5. La prueba de commit exterior comprueba que la fila ya fue insertada, pero el
-   evento y ambas reacciones siguen pendientes hasta DB::commit.
-6. La prueba de rollback lanza una excepción después de crear la solicitud dentro
-   de una transacción exterior. Comprueba que no quedan solicitud, evento observado,
-   auditoría ni notificación. Es una prueba automática con fallo deliberado, no un
-   error real del servidor ni una simulación de correo.
+## Pruebas automáticas
 
-No basta afirmar «hay ID» o «los logs están ordenados»: la combinación del contrato
-ShouldDispatchAfterCommit y las pruebas de commit/rollback demuestra la garantía.
-Los tests usan DatabaseMigrations en SQLite :memory: (configuración phpunit estándar),
-sin transacción exterior automática de RefreshDatabase.
+Desde esta carpeta:
 
-## Independencia y límites
+```powershell
+php artisan config:clear
+php artisan test --filter=SolicitudEventosTest
+```
 
-El productor publica un evento; no llama a los listeners. Ningún listener llama al
-otro y cada uno escribe una reacción diferente. Las pruebas verifican que cada
-listener funciona aunque se quite el otro.
+`phpunit.xml` configura SQLite en memoria para las pruebas. Antes de ejecutarlas, comprobar que no existan variables de entorno externas que reemplacen `DB_DATABASE=:memory:` o dirijan `DB_URL` a una base persistente.
 
-Son consumidores lógicamente independientes pero SÍNCRONOS en el proceso HTTP.
-No son dos procesos, ni trabajos en cola, ni ejecución paralela. No se necesita
-queue:work ni RabbitMQ. En este diseño una excepción de un listener puede detener
-la invocación de los siguientes; no se afirma aislamiento de fallos. Una caída del
-proceso después del commit tampoco tiene recuperación mediante outbox. La variante
-en cola es opcional en la guía y no se implementa aquí.
+Resultado de la ejecución local documentada: **7 pruebas aprobadas y 47 aserciones**.
 
-## Archivos
+Las pruebas verifican dos solicitudes con ambas reacciones, registro único de los listeners, espera del commit exterior, rollback, validación del asunto y funcionamiento de cada consumidor al retirar el otro.
 
-| Archivo | Responsabilidad |
-|---|---|
-| routes/api.php y bootstrap/app.php | Activan POST y GET JSON bajo /api |
-| app/Models/Solicitud.php | Entidad persistente |
-| app/Services/CrearSolicitud.php | Transacción, correlación y publicación |
-| app/Events/SolicitudCreada.php | Contrato y despacho después del commit |
-| app/Listeners/RegistrarAuditoria.php | Auditoría |
-| app/Listeners/NotificarResponsable.php | Notificación simulada |
-| database/migrations/2026_12_06_000001_create_solicitudes_eventos.php | Solicitudes y ambas tablas de efectos |
-| tests/Feature/SolicitudEventosTest.php | Siete pruebas de contrato, persistencia, rollback e independencia |
-| scripts/probar.ps1 | Dos solicitudes HTTP reales y seguimiento |
+## Alcance de la independencia
 
-## Evidencias para el PDF individual
+El productor despacha un evento y cada listener realiza su propia reacción sin llamar al otro. Ambos se ejecutan de forma síncrona dentro del proceso HTTP; no se utilizan RabbitMQ, procesos de trabajo ni ejecución paralela. Una excepción en un listener puede interrumpir el despacho posterior. Esta implementación no incorpora reintentos ni recuperación mediante outbox.
 
-1. event:list mostrando el evento y sus dos listeners.
-2. Primera solicitud: 201, ID/correlación y GET con ambas reacciones.
-3. Segunda solicitud: lo mismo con ID/correlación diferentes.
-4. Logs correlacionados de commit, auditoría y notificación para ambas.
-5. Pruebas aprobadas, especialmente commit exterior y rollback. Capturar el resultado
-   auténtico de la ejecución local; este paquete no incluye capturas ni resultados falsos.
-
-Explicar productor, evento y dos suscriptores; diferencia entre listener síncrono
-y trabajo asíncrono; y cómo se comprobó el orden de persistencia. El enunciado individual
-pide PDF; el límite de 1–3 páginas en la guía corresponde al Proyecto de Aula.
-
-Referencia técnica: https://laravel.com/docs/12.x/events#dispatching-events-after-database-transactions
+[Consultar esta práctica en main](https://github.com/VictorZ1111/PRACTICAS_INTEGRACION/tree/main/practica-3-4-eventos)

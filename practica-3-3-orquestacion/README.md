@@ -1,108 +1,83 @@
 # Práctica 3.3 · Orquestación y composición de capacidades
 
-## Demostración: gestión de estado compartido
+**Autor:** Víctor Hugo Zambrano Martínez  
+**Asignatura:** Integración de Sistemas  
+**Implementación:** aplicación de solicitudes académicas con React Native, Expo y React Context.
 
-Aplicación desarrollada con React Native y Expo, con una interfaz inspirada en la plataforma ILIA, que permite registrar solicitudes de ayuda académica, consultar sus estados y marcarlas como atendidas.
+## Objetivo
 
-El formulario, la lista y el resumen comparten la misma información mediante React Context, y los cambios aparecen inmediatamente sin recargar la pantalla.
+Componer una pantalla con un formulario, una lista y un resumen que compartan el mismo estado. Registrar una solicitud o cambiar su estado actualiza los tres componentes sin recargar la aplicación.
 
-## Integrantes del proyecto integrador
+## Funcionalidades y alcance
 
-- Víctor Hugo Zambrano Martínez (Autor de la práctica)
-- Luis Figueroa Arteaga
-- Bryan Menoscal
-- Carlos Chile Silva
+- Registrar solicitudes con descripción, identificador y estado inicial pendiente.
+- Rechazar descripciones vacías o formadas solo por espacios.
+- Limitar la entrada del formulario a 300 caracteres.
+- Alternar una solicitud entre pendiente y atendida.
+- Calcular el total, las pendientes y las atendidas desde la misma lista.
 
-## Requisitos
+La información se conserva en memoria. Al recargar la página se inicia una lista vacía. Esta implementación compone capacidades de la interfaz; no incorpora servicios remotos, persistencia en base de datos ni sincronización entre dispositivos.
 
-- Node.js LTS y npm.
-- Navegador web.
-- Terminal PowerShell o equivalente.
+## Requisitos y ejecución
 
-## Cómo ejecutar
+Se necesita Node.js compatible con las dependencias fijadas en `package-lock.json`, npm y un navegador web. La aplicación utiliza Expo 58 y React 19.
 
-Desde la raíz del repositorio:
+Desde la raíz de este repositorio, en PowerShell:
 
 ```powershell
-cd practica-3-3-orquestacion
+cd .\practica-3-3-orquestacion
 npm ci
-npx expo start --web --port 8081
+npm run web -- --port 8081
 ```
 
-Abre http://localhost:8081 y deja la terminal en ejecución.
+Abrir http://localhost:8081 y mantener la terminal en ejecución. Para detener el servidor, presionar `Ctrl+C`.
 
-Para detener la aplicación, presiona `Ctrl + C`. En las siguientes ejecuciones basta con entrar en la carpeta e iniciar Expo; repite `npm ci` cuando cambien las dependencias.
+En ejecuciones posteriores basta con iniciar el servidor desde esta carpeta. Repetir `npm ci` si cambian las dependencias.
 
-## Organización del código
+## Organización de la implementación
 
 | Archivo | Responsabilidad |
 |---|---|
-| `App.js` | Compone la pantalla y envuelve los componentes con el provider. |
-| `context/SolicitudesContext.jsx` | Mantiene la lista compartida y permite agregar solicitudes y cambiar su estado. |
-| `components/FormularioSolicitud.jsx` | Captura la descripción y registra una solicitud pendiente. |
-| `components/ListaSolicitudes.jsx` | Muestra las solicitudes y permite alternar su estado. |
-| `components/ResumenSolicitudes.jsx` | Calcula el total de solicitudes, pendientes y atendidas. |
+| [App.js](App.js) | Compone la pantalla y coloca los componentes dentro de SolicitudesProvider. |
+| [SolicitudesContext.jsx](context/SolicitudesContext.jsx) | Conserva las solicitudes y expone las operaciones para agregarlas y cambiar su estado. |
+| [FormularioSolicitud.jsx](components/FormularioSolicitud.jsx) | Valida la descripción y registra solicitudes pendientes. |
+| [ListaSolicitudes.jsx](components/ListaSolicitudes.jsx) | Presenta las solicitudes y permite alternar su estado. |
+| [ResumenSolicitudes.jsx](components/ResumenSolicitudes.jsx) | Calcula los contadores desde la lista compartida. |
 
-## Funcionamiento del estado compartido
+`SolicitudesProvider` utiliza `useState` para conservar la lista y `useRef` para generar identificadores durante la sesión. El hook `useSolicitudes` da acceso al contexto y comprueba que el componente se encuentre dentro del proveedor.
 
-`SolicitudesProvider` mantiene la lista mediante `useState` y expone sus datos y funciones a través del contexto:
+El formulario llama a `agregarSolicitud`; la lista utiliza `cambiarEstado`; el resumen consume la lista actualizada. Los componentes mantienen responsabilidades distintas y utilizan una única fuente de información.
 
-```jsx
-<SolicitudesContext.Provider
-  value={{ solicitudes, agregarSolicitud, cambiarEstado }}
->
-  {children}
-</SolicitudesContext.Provider>
-```
+## Verificación funcional
 
-Los componentes acceden al contexto mediante el hook `useSolicitudes`, que utiliza `useContext`.
-
-Al agregar una solicitud o cambiar su estado, React actualiza los componentes que consumen esa información. Los contadores se calculan desde la misma lista para mantenerlos consistentes.
-
-## Pruebas manuales
-
-Realiza estos pasos sin recargar entre las acciones:
+Realizar las acciones sin recargar entre ellas:
 
 | Acción | Total | Pendientes | Atendidas |
 |---|---:|---:|---:|
-| Comenzar con la lista vacía | 0 | 0 | 0 |
+| Abrir la aplicación con la lista vacía | 0 | 0 | 0 |
 | Agregar una solicitud | 1 | 1 | 0 |
-| Agregar otra solicitud | 2 | 2 | 0 |
+| Agregar una segunda solicitud | 2 | 2 | 0 |
 | Marcar una como atendida | 2 | 1 | 1 |
-| Volver esa solicitud a pendiente | 2 | 2 | 0 |
+| Devolver esa solicitud a pendiente | 2 | 2 | 0 |
 
-También se debe comprobar que el formulario rechace una descripción vacía o formada únicamente por espacios.
+También se comprueba que una descripción vacía o con espacios muestre el mensaje de validación sin agregar elementos.
 
-## Evidencias
+## Evidencias de la aplicación
 
 ### Estado inicial
 
 ![Lista vacía y contadores en cero](evidencias/01_estado_inicial.png)
 
-### Solicitudes agregadas
+### Registro de solicitudes
 
 ![Dos solicitudes pendientes y resumen actualizado](evidencias/02_solicitudes_agregadas.png)
 
-### Cambio de estado
+### Actualización del estado
 
 ![Una solicitud atendida y contadores actualizados](evidencias/03_cambio_estado.png)
 
-## Alcance
+## Resultado
 
-El estado se conserva en memoria durante el uso de la aplicación. Al recargar la página, la lista vuelve a estar vacía.
+La composición permite que registrar y atender solicitudes se refleje en la lista y en sus contadores durante la misma sesión. El estado compartido evita mantener copias independientes de la información en cada componente.
 
-La actualización inmediata entre componentes no implica sincronización entre dispositivos. Cada instancia de la aplicación mantiene su propio estado; compartirlo entre dispositivos requeriría un servicio externo y un mecanismo de sincronización.
-
-## Comprobación de la práctica
-
-Después de iniciar la aplicación:
-
-1. Compruebe que los contadores comienzan en cero.
-2. Agregue dos solicitudes desde el formulario. Ambas deben aparecer inmediatamente en la lista; el total y las pendientes deben indicar 2.
-3. Marque una solicitud como atendida. Su etiqueta cambiará y el resumen mostrará: 2 solicitudes, 1 pendiente y 1 atendida.
-4. Pulse “Volver a pendiente” y compruebe que los contadores se actualizan.
-5. Intente agregar una descripción vacía para verificar la validación.
-
-Estos pasos demuestran que el formulario, la lista y el resumen comparten el mismo estado mediante React Context, sin recargar la pantalla.
-
-Al recargar, las solicitudes se eliminan porque se almacenan únicamente en memoria.
+[Consultar esta práctica en main](https://github.com/VictorZ1111/PRACTICAS_INTEGRACION/tree/main/practica-3-3-orquestacion)
