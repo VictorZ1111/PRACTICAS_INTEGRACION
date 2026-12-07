@@ -1,0 +1,243 @@
+{
+  "info": {
+    "name": "IS803 - Practica 4.4 - Salud y balanceo",
+    "description": "Consultas de laboratorio. ready_expected_code: 200 antes/despues y 503 durante la detencion de PostgreSQL. Las pruebas HTTP se ejecutan realmente; no contienen respuestas guardadas. Las detenciones se realizan desde Docker Compose.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "proxy_url",
+      "value": "http://localhost:8044"
+    },
+    {
+      "key": "api_a_url",
+      "value": "http://localhost:8046"
+    },
+    {
+      "key": "api_b_url",
+      "value": "http://localhost:8047"
+    },
+    {
+      "key": "ready_expected_code",
+      "value": "200"
+    }
+  ],
+  "item": [
+    {
+      "name": "Proxy - health",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "pm.test('Proceso HTTP vivo', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('up'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{proxy_url}}/api/health"
+      }
+    },
+    {
+      "name": "Proxy - ready",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "const expected = Number(pm.collectionVariables.get('ready_expected_code') || 200);",
+              "pm.test('Codigo readiness del escenario', function () { pm.response.to.have.status(expected); });",
+              "pm.test('Readiness coherente', function () { pm.expect(pm.response.json().ready).to.eql(expected === 200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{proxy_url}}/api/ready"
+      }
+    },
+    {
+      "name": "API A - health directo",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "pm.test('Proceso HTTP vivo', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('up'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{api_a_url}}/api/health"
+      }
+    },
+    {
+      "name": "API A - ready directo",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "const expected = Number(pm.collectionVariables.get('ready_expected_code') || 200);",
+              "pm.test('Codigo readiness del escenario', function () { pm.response.to.have.status(expected); });",
+              "pm.test('Readiness coherente', function () { pm.expect(pm.response.json().ready).to.eql(expected === 200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{api_a_url}}/api/ready"
+      }
+    },
+    {
+      "name": "API B - health directo",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "pm.test('Proceso HTTP vivo', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('up'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{api_b_url}}/api/health"
+      }
+    },
+    {
+      "name": "API B - ready directo",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('correlation_id', 'postman-' + pm.variables.replaceIn('{{$guid}}')); "
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Correlacion conservada', function () { pm.expect(pm.response.headers.get('X-Correlation-ID')).to.eql(pm.variables.get('correlation_id')); });",
+              "pm.test('Instancia identificada', function () { pm.expect(pm.response.json().instance_id).to.be.oneOf(['api-a','api-b']); });",
+              "const expected = Number(pm.collectionVariables.get('ready_expected_code') || 200);",
+              "pm.test('Codigo readiness del escenario', function () { pm.response.to.have.status(expected); });",
+              "pm.test('Readiness coherente', function () { pm.expect(pm.response.json().ready).to.eql(expected === 200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-Correlation-ID",
+            "value": "{{correlation_id}}"
+          }
+        ],
+        "url": "{{api_b_url}}/api/ready"
+      }
+    }
+  ]
+}
